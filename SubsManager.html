@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SubManager Pro</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Firebase Compat -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://cdn.jsdelivr.net/npm/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lucide-react@0.344.0/dist/umd/lucide-react.min.js"></script>
+
+    <!-- GSAP for Motion -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+
+    <style>
+        :root {
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.4);
+            --bg-page: #020617;
+            --bg-card: rgba(15, 23, 42, 0.8);
+            --text-primary: #ffffff;
+            --text-secondary: #94a3b8;
+            --border-glass: rgba(255, 255, 255, 0.1);
+        }
+
+        .light-mode {
+            --bg-page: #f8fafc;
+            --bg-card: rgba(255, 255, 255, 0.7);
+            --text-primary: #0f172a;
+            --text-secondary: #64748b;
+            --border-glass: rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            background-color: var(--bg-page);
+            color: var(--text-primary);
+            margin: 0;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            overflow-x: hidden;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+
+        #root {
+            min-height: 100vh;
+            background: var(--bg-page);
+        }
+
+        .light-mode #root {
+            background: radial-gradient(circle at 50% 0%, #eff6ff 0%, #f8fafc 100%);
+        }
+
+        #root:not(.light-mode) {
+            background: radial-gradient(circle at 50% 0%, #0f172a 0%, #020617 100%);
+        }
+
+        .glass {
+            background: var(--bg-card);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid var(--border-glass);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+            transition: border-color 0.2s ease, transform 0.1s ease, background 0.3s ease;
+        }
+
+        .light-mode .glass {
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
+        }
+
+        .glass:hover {
+            border-color: rgba(99, 102, 241, 0.4);
+        }
+
+        .glow-indigo {
+            box-shadow: 0 0 30px rgba(99, 102, 241, 0.05);
+        }
+
+        /* Custom Scrollbar Discreto */
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+        .text-gradient {
+            background: linear-gradient(130deg, #fff 0%, #94a3b8 100%);
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .text-primary { color: var(--text-primary); }
+        .text-secondary { color: var(--text-secondary); }
+
+        /* Animación de entrada simple (No invasiva) */
+        .fade-entrance {
+            opacity: 0;
+            transform: translateY(10px);
+        }
+    </style>
+</head>
+
+<body class="bg-slate-950">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // --- CONFIGURACIÓN SEGURA ---
+        const SafeConfig = (() => {
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) return null;
+                return (typeof __firebase_config === 'string') ? JSON.parse(__firebase_config) : __firebase_config;
+            } catch (e) { return null; }
+        })() || { apiKey: "mock", authDomain: "mock", projectId: "mock", appId: "mock" };
+
+        let auth, db;
+        try {
+            if (typeof firebase !== 'undefined') {
+                const app = firebase.initializeApp(SafeConfig);
+                auth = firebase.auth();
+                db = firebase.firestore();
+            } else {
+                console.warn("Firebase no detectado. Modo Offline/Mock activado.");
+                auth = { onAuthStateChanged: () => {}, signOut: () => {} };
+                db = { collection: () => ({ doc: () => ({ collection: () => ({ onSnapshot: () => {} }) }) }) };
+            }
+        } catch (e) { 
+            console.error("Firebase init fallback", e); 
+            auth = { onAuthStateChanged: () => {}, signOut: () => {} };
+        }
+
+        const AppId = typeof __app_id !== 'undefined' ? __app_id : 'subsmanager-584ef';
+
+        // --- ICONOS RESILIENTES ---
+        const Icons = new Proxy({}, {
+            get: (target, name) => {
+                const lib = window.LucideReact || window.lucide || {};
+                
+                // Búsqueda profunda de la función del icono
+                let Icon = lib[name] || 
+                           lib[name.charAt(0).toUpperCase() + name.slice(1)] || 
+                           lib.icons?.[name] || 
+                           lib.icons?.[name.charAt(0).toUpperCase() + name.slice(1)];
+
+                // Si no se encuentra, buscar por coincidencia exacta ignorando capitalización
+                if (!Icon) {
+                    const keys = Object.keys(lib);
+                    const matchingKey = keys.find(k => k.toLowerCase() === name.toLowerCase());
+                    if (matchingKey) Icon = lib[matchingKey];
+                }
+
+                if (Icon && (typeof Icon === 'function' || typeof Icon === 'object')) return Icon;
+                
+                // Fallback dinámico si no se encuentra
+                return (props) => (
+                    <span {...props} className={`inline-flex items-center justify-center w-5 h-5 bg-indigo-500/10 text-indigo-500 rounded text-[9px] font-black border border-indigo-500/20 ${props.className || ''}`}>
+                        {name.substring(0, 2).toUpperCase()}
+                    </span>
+                );
+            }
+        });
+
+        // --- UTILIDADES ---
+        const fetchWithRetry = async (url, options, maxRetries = 3) => {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const res = await fetch(url, options);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return await res.json();
+                } catch (e) {
+                    if (i === maxRetries - 1) throw e;
+                    await new Promise(r => setTimeout(r, 1000 * Math.pow(2, i)));
+                }
+            }
+        };
+
+        const callGemini = async (payload, isJson = true) => {
+            const apiKey = ""; 
+            if (!apiKey) return isJson ? { advice: [] } : "";
+            try {
+                const data = await fetchWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                return isJson ? JSON.parse(text) : text;
+            } catch (e) {
+                console.error("Gemini Error:", e);
+                return isJson ? { advice: [] } : "";
+            }
+        };
+
+        // --- COMPONENTE AUTH ---
+        function AuthScreen({ onDemo }) {
+            const [isLogin, setIsLogin] = useState(true);
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [error, setError] = useState('');
+            const [loading, setLoading] = useState(false);
+            const isLocalFile = window.location.protocol === 'file:';
+
+            const handleGoogle = async () => {
+                setError('');
+                setLoading(true);
+                try {
+                    const provider = new firebase.auth.GoogleAuthProvider();
+                    await auth.signInWithPopup(provider);
+                } catch (e) {
+                    setError(e.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setError('');
+                setLoading(true);
+                try {
+                    if (isLogin) {
+                        await auth.signInWithEmailAndPassword(email, password);
+                    } else {
+                        await auth.createUserWithEmailAndPassword(email, password);
+                    }
+                } catch (e) {
+                    setError(e.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-6 bg-slate-950">
+                    <div className="glass w-full max-w-md p-10 rounded-[2.5rem] shadow-2xl border-indigo-500/10 animate-in fade-in zoom-in duration-500">
+                        <div className="text-center mb-10">
+                            <div className="inline-block p-4 bg-indigo-600 rounded-3xl shadow-xl shadow-indigo-600/30 mb-6">
+                                <Icons.Activity className="text-white w-10 h-10" />
+                            </div>
+                            <h2 className="text-4xl font-black tracking-tighter text-white mb-2">
+                                {isLogin ? 'BIENVENIDO' : 'ÚNETE A'} <span className="text-indigo-500">PRO</span>
+                            </h2>
+                            <p className="text-slate-500 text-sm font-bold uppercase tracking-widest">
+                                {isLogin ? 'Accede a tu panel de control' : 'Crea tu cuenta inteligente'}
+                            </p>
+                        </div>
+
+                        {isLocalFile && !error && (
+                            <div className="bg-amber-500/10 border border-amber-500/20 text-amber-400 p-4 rounded-2xl mb-6 text-[10px] font-bold flex flex-col gap-2">
+                                <div className="flex items-center gap-3">
+                                    <Icons.AlertCircle className="w-5 h-5 flex-shrink-0 text-amber-500" />
+                                    <span>MODO LOCAL DETECTADO</span>
+                                </div>
+                                <p className="opacity-70 leading-relaxed font-normal normal-case">Google Auth requiere un servidor web. Puedes usar el modo demo para probar la interfaz ahora mismo.</p>
+                            </div>
+                        )}
+
+                        {error && (
+                            <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-2xl mb-6 text-xs font-bold flex flex-col gap-3">
+                                <div className="flex items-center gap-3">
+                                    <Icons.Trash2 className="w-4 h-4 flex-shrink-0" />
+                                    <span className="uppercase tracking-tighter">Fallo en Conexión Firebase</span>
+                                </div>
+                                <p className="opacity-70 leading-relaxed font-normal normal-case text-[10px] break-all">{error}</p>
+                            </div>
+                        )}
+
+                        {(isLocalFile || error) && (
+                            <button
+                                type="button"
+                                onClick={() => onDemo && onDemo()}
+                                className="w-full bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 border border-emerald-500/20 p-4 rounded-2xl font-black transition-all flex items-center justify-center gap-3 uppercase tracking-widest text-[10px] mb-8 group"
+                            >
+                                <Icons.Zap className="w-4 h-4 group-hover:scale-125 transition-transform" />
+                                Acceso de Invitado (Modo Demo)
+                            </button>
+                        )}
+
+                        <form className="space-y-5" onSubmit={handleSubmit}>
+                            <div className="space-y-1.5">
+                                <label className="text-[10px] font-black text-slate-500 uppercase ml-1">Email Corporativo</label>
+                                <div className="relative">
+                                    <Icons.Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-600" />
+                                    <input
+                                        type="email"
+                                        value={email}
+                                        onChange={e => setEmail(e.target.value)}
+                                        className="w-full bg-slate-900/50 border border-slate-800 p-4 pl-12 rounded-2xl focus:border-indigo-500 hover:border-slate-700 outline-none transition-all placeholder:text-slate-700 text-sm"
+                                        placeholder="tu@dominio.com"
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <label className="text-[10px] font-black text-slate-500 uppercase ml-1">Contraseña Encriptada</label>
+                                <div className="relative">
+                                    <Icons.Target className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-600" />
+                                    <input
+                                        type="password"
+                                        value={password}
+                                        onChange={e => setPassword(e.target.value)}
+                                        className="w-full bg-slate-900/50 border border-slate-800 p-4 pl-12 rounded-2xl focus:border-indigo-500 hover:border-slate-700 outline-none transition-all placeholder:text-slate-700 text-sm"
+                                        placeholder="••••••••"
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={loading}
+                                className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white p-5 rounded-2xl font-black transition-all glow-indigo flex items-center justify-center gap-2 uppercase tracking-tight"
+                            >
+                                {loading ? (
+                                    <Icons.RefreshCw className="w-5 h-5 animate-spin" />
+                                ) : (
+                                    isLogin ? 'Acceder al Sistema' : 'Comenzar Ahora'
+                                )}
+                            </button>
+
+                            <div className="relative my-8 text-center text-[10px] font-black uppercase text-slate-700 tracking-widest">
+                                <div className="absolute top-1/2 left-0 w-full h-[1px] bg-slate-900 -z-1"></div>
+                                <span className="bg-slate-950 px-4 relative z-10">O CONTINUAR CON</span>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={handleGoogle}
+                                disabled={loading}
+                                className="w-full bg-white text-slate-950 p-5 rounded-2xl font-black transition-all flex items-center justify-center gap-3 uppercase tracking-tight hover:bg-slate-200"
+                            >
+                                <svg className="w-5 h-5" viewBox="0 0 24 24">
+                                    <path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                                </svg>
+                                Google Auth
+                            </button>
+                        </form>
+
+                        <div className="mt-8 pt-8 border-t border-slate-800 text-center">
+                            <button
+                                onClick={() => setIsLogin(!isLogin)}
+                                className="text-slate-500 hover:text-indigo-400 text-xs font-black uppercase tracking-widest transition-colors"
+                            >
+                                {isLogin ? '¿No tienes cuenta? Registrate' : '¿Ya eres miembro? Inicia Sesión'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- COMPONENTE APP ---
+        function App() {
+            const [user, setUser] = useState(null);
+            const currentUser = user;
+            const [subs, setSubs] = useState([]);
+            const [advice, setAdvice] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [showAdd, setShowAdd] = useState(false);
+            const [editingSub, setEditingSub] = useState(null);
+            const [isDark, setIsDark] = useState(true);
+            const [form, setForm] = useState({ name: '', amount: '', nextDate: '', cycle: 'monthly', category: 'General' });
+
+            const BILLING_CYCLES = [
+                { label: 'Mensual', value: 'monthly', icon: 'Clock' },
+                { label: 'Bimestral', value: 'bimonthly', icon: 'RotateCw' },
+                { label: 'Trimestral', value: 'quarterly', icon: 'CalendarDays' },
+                { label: 'Anual', value: 'yearly', icon: 'Infinity' }
+            ];
+
+            const CATEGORIES = [
+                { label: 'Entretenimiento', value: 'Entertainment', icon: 'PlayCircle' },
+                { label: 'Software', value: 'Software', icon: 'Code' },
+                { label: 'Servicios', value: 'Services', icon: 'UtilityPole' },
+                { label: 'Finanzas', value: 'Finance', icon: 'Landmark' },
+                { label: 'Otros', value: 'Others', icon: 'MoreHorizontal' }
+            ];
+
+            const containerRef = useRef(null);
+
+            // Sincronizar tema con la clase del body
+            useEffect(() => {
+                const root = document.getElementById('root');
+                if (!isDark) root.classList.add('light-mode');
+                else root.classList.remove('light-mode');
+            }, [isDark]);
+
+            useEffect(() => {
+                if (!containerRef.current) return;
+                const ctx = gsap.context(() => {
+                    gsap.from(".animate-card", {
+                        y: 10,
+                        opacity: 0,
+                        stagger: 0.05,
+                        duration: 0.4,
+                        ease: "power2.out"
+                    });
+                }, containerRef.current);
+                return () => ctx.revert();
+            }, []);
+
+            useEffect(() => {
+                console.log("App en modo bypass: Acceso libre activado.");
+            }, []);
+
+            useEffect(() => {
+                if (!auth) return setLoading(false);
+                return auth.onAuthStateChanged(u => {
+                    setUser(u);
+                    setLoading(false);
+                });
+            }, []);
+
+            useEffect(() => {
+                if (!currentUser || !db) return;
+                return db.collection('artifacts').doc(AppId).collection('users').doc(currentUser.uid).collection('subscriptions')
+                    .onSnapshot(s => setSubs(s.docs.map(d => ({ id: d.id, ...d.data() }))));
+            }, [currentUser]);
+
+            const metrics = useMemo(() => {
+                let m = 0;
+                subs.forEach(s => {
+                    const a = parseFloat(s.amount) || 0;
+                    m += s.cycle === 'monthly' ? a : a / 12;
+                });
+                return { monthly: m.toFixed(2), count: subs.length };
+            }, [subs]);
+
+            const reminders = useMemo(() => {
+                const today = new Date();
+                const limit = new Date();
+                limit.setDate(today.getDate() + 3); // Ventana de 3 días
+
+                return subs.filter(s => {
+                    const d = new Date(s.nextDate);
+                    return d >= today && d <= limit;
+                });
+            }, [subs]);
+
+            const handleLogout = () => auth.signOut();
+
+            if (loading) return <div className="h-screen flex items-center justify-center bg-slate-950 text-indigo-500 font-black text-2xl animate-pulse">CARGANDO...</div>;
+
+            if (!user || user.isAnonymous) return <AuthScreen onDemo={() => setUser({ uid: 'demo-user', email: 'guest@demo.local' })} />;
+
+            return (
+                <div ref={containerRef} className="max-w-6xl mx-auto p-6 md:p-12">
+                    <header className="flex flex-col md:flex-row justify-between items-center gap-6 mb-12 animate-card border-b border-white/5 pb-12">
+                        <div className="flex items-center gap-4">
+                            <div className="p-3 bg-indigo-600 rounded-2xl shadow-lg shadow-indigo-600/20">
+                                <Icons.Activity className="text-white w-7 h-7" />
+                            </div>
+                            <div>
+                                <h1 className="text-3xl font-black tracking-tighter">SUB<span className="text-indigo-500">PRO</span></h1>
+                                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-[0.1em]">Gestión de Activos</p>
+                            </div>
+                        </div>
+                        <div className="flex gap-3 w-full md:w-auto">
+                            <button onClick={() => setShowAdd(!showAdd)} className="flex-1 md:flex-none bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-4 rounded-2xl font-bold transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20">
+                                <Icons.Plus className="w-5 h-5 text-white/80" /> 
+                                <span className="tracking-tight uppercase text-xs">Añadir</span>
+                            </button>
+                            <div className="flex bg-slate-900 ring-1 ring-white/5 p-1.5 rounded-2xl gap-1">
+                                <button onClick={() => setIsDark(!isDark)} className="p-2.5 rounded-xl hover:bg-slate-800 transition-colors text-slate-400">
+                                    {isDark ? <Icons.Sun className="w-5 h-5" /> : <Icons.Moon className="w-5 h-5 text-indigo-400" />}
+                                </button>
+                                <button onClick={handleLogout} className="p-2.5 rounded-xl hover:bg-red-500/10 text-slate-400 hover:text-red-500 transition-all">
+                                    <Icons.LogIn className="w-5 h-5" />
+                                </button>
+                            </div>
+                        </div>
+                    </header>
+
+                    {reminders.length > 0 && (
+                        <div className="bg-indigo-600 p-6 rounded-[2rem] mb-12 flex flex-col md:flex-row items-center justify-between gap-6 animate-pulse border-4 border-indigo-400/30">
+                            <div className="flex items-center gap-4">
+                                <div className="p-3 bg-white/20 rounded-2xl backdrop-blur-md">
+                                    <Icons.Bell className="text-white w-6 h-6" />
+                                </div>
+                                <div>
+                                    <h2 className="text-white font-black text-xl tracking-tighter">ALERTAS DE PAGO INMINENTES</h2>
+                                    <p className="text-indigo-100 text-[10px] font-bold uppercase tracking-widest">Tienes {reminders.length} cobros previstos para los próximos 3 días</p>
+                                </div>
+                            </div>
+                            <div className="flex -space-x-3 overflow-hidden">
+                                {reminders.map((r, i) => (
+                                    <div key={i} className="w-10 h-10 rounded-full bg-white text-indigo-600 flex items-center justify-center font-black text-xs border-2 border-indigo-600 shadow-xl capitalize">
+                                        {r.name[0]}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+                        <div className="glass p-8 rounded-3xl relative overflow-hidden group animate-card">
+                            <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+                                <Icons.DollarSign className="w-16 h-16" />
+                            </div>
+                            <div className="text-slate-500 text-[10px] font-black uppercase tracking-widest mb-1">Gasto Mensual</div>
+                            <div className="text-4xl font-black text-white">{metrics.monthly} <span className="text-xl text-slate-600 font-normal">€</span></div>
+                        </div>
+                        <div className="glass p-8 rounded-3xl relative overflow-hidden group animate-card">
+                            <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+                                <Icons.CreditCard className="w-16 h-16" />
+                            </div>
+                            <div className="text-slate-500 text-[10px] font-black uppercase tracking-widest mb-1">Activos Totales</div>
+                            <div className="text-4xl font-black text-white">{metrics.count}</div>
+                        </div>
+                        <div className="glass p-8 rounded-3xl relative overflow-hidden group animate-card border-indigo-500/20 bg-indigo-500/[0.02]">
+                            <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+                                <Icons.BrainCircuit className="w-16 h-16" />
+                            </div>
+                            <div className="text-slate-500 text-[10px] font-black uppercase tracking-widest mb-1">Estado del Sistema</div>
+                            <div className="text-lg font-black text-indigo-400 uppercase tracking-tighter">Motor IA Activo</div>
+                        </div>
+                    </div>
+
+                    {showAdd && (
+                        <div className="glass p-10 rounded-[2.5rem] mb-12 border-indigo-500/20 animate-in fade-in slide-in-from-top-4 duration-500">
+                            <div className="flex items-center gap-3 mb-8">
+                                <div className="w-2 h-8 bg-indigo-500 rounded-full"></div>
+                                <h2 className="text-2xl font-black tracking-tighter uppercase italic">Nuevo Activo</h2>
+                            </div>
+                            <form className="grid grid-cols-1 md:grid-cols-5 gap-6" onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (!currentUser) return;
+                                setLoading(true);
+                                try {
+                                    const nextSub = { 
+                                        ...form, 
+                                        amount: parseFloat(form.amount), 
+                                        createdAt: new Date().toISOString() 
+                                    };
+                                    await db.collection('artifacts').doc(AppId).collection('users').doc(currentUser.uid).collection('subscriptions').add(nextSub);
+                                    setShowAdd(false);
+                                    setForm({ name: '', amount: '', nextDate: '', cycle: 'monthly', category: 'General' });
+                                } catch (e) {
+                                    console.error("Error adding sub", e);
+                                } finally {
+                                    setLoading(false);
+                                }
+                            }}>
+                                <div className="space-y-3 lg:col-span-2">
+                                    <label className="text-[10px] font-black text-slate-500 uppercase ml-1 tracking-[0.1em]">Proveedor</label>
+                                    <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Ej. Netflix" className="w-full bg-slate-950/20 border border-slate-500/10 p-4 rounded-2xl focus:border-indigo-500 outline-none transition-all" required />
+                                </div>
+                                <div className="space-y-3 lg:col-span-1">
+                                    <label className="text-[10px] font-black text-slate-500 uppercase ml-1 tracking-[0.1em]">Importe (€)</label>
+                                    <input type="number" step="0.01" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} placeholder="0.00" className="w-full bg-slate-950/20 border border-slate-500/10 p-4 rounded-2xl focus:border-indigo-500 outline-none transition-all font-mono text-xl" required />
+                                </div>
+                                <div className="space-y-3 lg:col-span-2">
+                                    <label className="text-[10px] font-black text-slate-500 uppercase ml-1 tracking-[0.1em]">Primer Cobro</label>
+                                    <input type="date" value={form.nextDate} onChange={e => setForm({ ...form, nextDate: e.target.value })} className="w-full bg-slate-950/20 border border-slate-500/10 p-4 rounded-2xl focus:border-indigo-500 outline-none transition-all" required />
+                                </div>
+
+                                <div className="space-y-3 lg:col-span-5">
+                                    <label className="text-[10px] font-black text-slate-500 uppercase ml-1 tracking-[0.1em]">Ciclo de Pago</label>
+                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                        {BILLING_CYCLES.map(c => {
+                                            const Icon = Icons[c.icon];
+                                            return (
+                                                <button key={c.value} type="button" onClick={() => setForm({ ...form, cycle: c.value })} className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${form.cycle === c.value ? 'bg-indigo-600 border-indigo-500 text-white shadow-lg shadow-indigo-600/20' : 'bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-700'}`}>
+                                                    <Icon className="w-5 h-5 opacity-70" />
+                                                    <span className="text-xs font-bold uppercase tracking-tight">{c.label}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="space-y-3 lg:col-span-5">
+                                    <label className="text-[10px] font-black text-slate-500 uppercase ml-1 tracking-[0.1em]">Categoría del Activo</label>
+                                    <div className="flex flex-wrap gap-3">
+                                        {CATEGORIES.map(cat => {
+                                            const Icon = Icons[cat.icon];
+                                            return (
+                                                <button key={cat.value} type="button" onClick={() => setForm({ ...form, category: cat.value })} className={`flex items-center gap-3 px-6 py-4 rounded-2xl border transition-all ${form.category === cat.value ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg shadow-emerald-600/20' : 'bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-700'}`}>
+                                                    <Icon className="w-5 h-5 opacity-70" />
+                                                    <span className="text-xs font-bold uppercase tracking-tight">{cat.label}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="lg:col-span-5 pt-4">
+                                    <button type="submit" className="w-full bg-white text-slate-950 p-5 rounded-2xl font-black hover:bg-indigo-50 transition-all uppercase tracking-tighter shadow-xl text-lg flex items-center justify-center gap-3">
+                                        <Icons.CheckCircle2 className="w-6 h-6 text-emerald-500" />
+                                        Registrar Suscripción
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                        <div className="lg:col-span-2 glass rounded-[2.5rem] overflow-hidden border-white/5 animate-card shadow-inner">
+                            <div className="p-10 border-b border-slate-800/50 flex justify-between items-center bg-white/[0.01]">
+                                <h2 className="text-2xl font-black tracking-tight flex items-center gap-4">
+                                    <Icons.Landmark className="text-indigo-500 w-6 h-6 floating-icon" />
+                                    <span className="text-gradient">AUDITORÍA DE ACTIVOS</span>
+                                </h2>
+                                <span className="text-[10px] font-black text-indigo-400 border border-indigo-500/30 px-4 py-1.5 rounded-full uppercase tracking-[0.2em] bg-indigo-500/5">Live Sync</span>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left">
+                                    <thead className="bg-slate-950/40 text-[10px] text-slate-500 font-black uppercase tracking-[0.2em]">
+                                        <tr>
+                                            <th className="p-8">Proveedor</th>
+                                            <th className="p-8">Importe</th>
+                                            <th className="p-8">Vencimiento</th>
+                                            <th className="p-8 text-right">Acción</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-800/20">
+                                        {subs.length === 0 ? (
+                                            <tr><td colSpan="4" className="p-32 text-center text-secondary">Bóveda Cifrada Vacía</td></tr>
+                                        ) : (
+                                            subs.map(s => (
+                                                <tr key={s.id} onClick={() => setEditingSub(s)} className="hover:bg-indigo-500/[0.04] transition-all cursor-pointer group border-transparent border-l-4 border-l-transparent hover:border-l-indigo-500">
+                                                     <td className="p-8">
+                                                         <div className="flex items-center gap-4">
+                                                             <div className="p-3 bg-white/5 rounded-xl">
+                                                                 {(() => {
+                                                                     const cat = CATEGORIES.find(c => c.value === s.category) || CATEGORIES[4];
+                                                                     const Icon = Icons[cat.icon];
+                                                                     return <Icon className="w-5 h-5 text-indigo-400 opacity-60" />;
+                                                                 })()}
+                                                             </div>
+                                                             <div>
+                                                                 <div className="font-black text-lg tracking-tight">{s.name}</div>
+                                                                 <div className="text-[9px] text-indigo-400 font-black tracking-[0.2em] uppercase mt-1">
+                                                                     {CATEGORIES.find(c => c.value === s.category)?.label || 'General'}
+                                                                 </div>
+                                                             </div>
+                                                         </div>
+                                                     </td>
+                                                    <td className="p-8 font-mono text-xl font-bold">
+                                                        {s.amount} <span className="text-xs text-slate-500">EUR</span>
+                                                    </td>
+                                                    <td className="p-8">
+                                                        <div className="flex items-center gap-3 text-secondary text-sm font-bold bg-slate-900/10 w-fit px-4 py-2 rounded-xl border border-white/5">
+                                                            <Icons.Calendar className={`w-4 h-4 ${reminders.find(r => r.id === s.id) ? 'text-red-500 animate-pulse' : 'text-indigo-400 opacity-40'}`} />
+                                                            <span>{s.nextDate}</span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="p-8 text-right">
+                                                        <button onClick={async (e) => { 
+                                                            e.stopPropagation(); 
+                                                            if (confirm('¿Eliminar esta suscripción?')) {
+                                                                await db.collection('artifacts').doc(AppId).collection('users').doc(currentUser.uid).collection('subscriptions').doc(s.id).delete();
+                                                            }
+                                                        }} className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-red-500 transition-all p-4 rounded-2xl hover:bg-red-500/10">
+                                                            <Icons.Trash2 className="w-6 h-6" />
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div className="space-y-8 animate-card">
+                            <div className="glass p-10 rounded-[2.5rem] border-indigo-500/10 bg-gradient-to-br from-indigo-600/[0.02] to-transparent shadow-2xl relative overflow-hidden group">
+                                <div className="absolute -right-8 -top-8 w-32 h-32 bg-indigo-600/10 rounded-full blur-3xl group-hover:bg-indigo-600/20 transition-all"></div>
+                                <h3 className="text-xl font-black mb-8 flex items-center gap-3 italic">
+                                    <Icons.Sparkles className="text-indigo-400 w-6 h-6 floating-icon" /> 
+                                    <span className="text-gradient">RECOMENDACIONES IA</span>
+                                </h3>
+                                <div className="space-y-5">
+                                    {advice.length > 0 ? advice.map((a, i) => (
+                                        <div key={i} className="text-sm text-secondary bg-slate-950/40 p-6 rounded-2xl border border-white/5 leading-relaxed font-medium shadow-inner hover:border-indigo-500/20 transition-colors">
+                                            {a}
+                                        </div>
+                                    )) : (
+                                        <div className="text-xs text-slate-500 font-medium leading-relaxed bg-slate-950/20 p-6 rounded-2xl border border-dashed border-slate-800/40">
+                                            El motor predictivo requiere más datos para generar estrategias de ahorro.
+                                        </div>
+                                    )}
+                                </div>
+                                <button 
+                                    onClick={async () => {
+                                        setLoading(true);
+                                        try {
+                                            const prompt = {
+                                                contents: [{
+                                                    parts: [{
+                                                        text: `Analiza estas suscripciones y da 3 consejos cortos de ahorro (en JSON format { "advice": ["...", "..."] }): ${JSON.stringify(subs)}`
+                                                    }]
+                                                }]
+                                            };
+                                            const res = await callGemini(prompt);
+                                            if (res.advice) setAdvice(res.advice);
+                                        } finally {
+                                            setLoading(false);
+                                        }
+                                    }}
+                                    className="w-full mt-10 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 p-5 rounded-2xl font-black text-[10px] uppercase tracking-[0.2em] transition-all border border-indigo-500/20 active:scale-95 flex items-center justify-center gap-3"
+                                >
+                                    <Icons.Cpu className="w-4 h-4" />
+                                    Ejecutar Diagnóstico
+                                </button>
+                            </div>
+
+                            <div className="glass p-8 rounded-[2rem] border-slate-800/40 opacity-80 hover:opacity-100 transition-opacity">
+                                <div className="flex items-center gap-4 mb-5">
+                                    <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 flex items-center justify-center">
+                                        <Icons.TrendingUp className="text-emerald-500 w-5 h-5" />
+                                    </div>
+                                    <div>
+                                        <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Estado del Perfil</h4>
+                                        <div className="text-sm font-bold truncate">{currentUser.email}</div>
+                                    </div>
+                                </div>
+                                <div className="text-[10px] text-slate-600 font-black uppercase tracking-tighter bg-slate-900/50 p-3 rounded-lg border border-white/5">Acceso Nivel 1 · Modo Developer</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* MODAL DE EDICIÓN */}
+                    {editingSub && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                            <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setEditingSub(null)}></div>
+                            <div className="glass p-10 rounded-[3rem] w-full max-w-2xl relative shadow-2xl animate-in zoom-in-95 duration-200">
+                                <div className="flex items-center justify-between mb-10">
+                                    <div className="flex items-center gap-4">
+                                        <div className="p-4 bg-indigo-600 rounded-2xl">
+                                            <Icons.Activity className="text-white w-6 h-6" />
+                                        </div>
+                                        <h2 className="text-3xl font-black italic tracking-tighter uppercase">Editar Activo</h2>
+                                    </div>
+                                    <button onClick={() => setEditingSub(null)} className="p-3 hover:bg-red-500/10 text-slate-500 hover:text-red-500 rounded-full transition-all">
+                                        <Icons.Plus className="w-6 h-6 rotate-45" />
+                                    </button>
+                                </div>
+
+                                <form className="grid grid-cols-1 md:grid-cols-2 gap-8" onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    setLoading(true);
+                                    try {
+                                        const { id, ...data } = editingSub;
+                                        await db.collection('artifacts').doc(AppId).collection('users').doc(currentUser.uid).collection('subscriptions').doc(id).update(data);
+                                        setEditingSub(null);
+                                    } finally {
+                                        setLoading(false);
+                                    }
+                                }}>
+                                    <div className="space-y-3">
+                                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Nombre</label>
+                                        <input value={editingSub.name} onChange={e => setEditingSub({...editingSub, name: e.target.value})} className="w-full bg-slate-950/20 border border-slate-500/10 p-5 rounded-2xl focus:border-indigo-500 outline-none transition-all" required />
+                                    </div>
+                                    <div className="space-y-3">
+                                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Importe (€)</label>
+                                        <input type="number" step="0.01" value={editingSub.amount} onChange={e => setEditingSub({...editingSub, amount: parseFloat(e.target.value)})} className="w-full bg-slate-950/20 border border-slate-500/10 p-5 rounded-2xl focus:border-indigo-500 outline-none transition-all font-mono" required />
+                                    </div>
+                                    <div className="space-y-3 md:col-span-2">
+                                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Vencimiento</label>
+                                        <input type="date" value={editingSub.nextDate} onChange={e => setEditingSub({...editingSub, nextDate: e.target.value})} className="w-full bg-slate-950/20 border border-slate-500/10 p-5 rounded-2xl focus:border-indigo-500 outline-none" required />
+                                    </div>
+                                    
+                                    <div className="space-y-3 md:col-span-2">
+                                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Ciclo de Pago</label>
+                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                            {BILLING_CYCLES.map(c => {
+                                                const Icon = Icons[c.icon];
+                                                return (
+                                                    <button key={c.value} type="button" onClick={() => setEditingSub({ ...editingSub, cycle: c.value })} className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${editingSub.cycle === c.value ? 'bg-indigo-600 border-indigo-500 text-white shadow-lg' : 'bg-slate-950/20 border-slate-800 text-slate-400 hover:border-slate-700'}`}>
+                                                        <Icon className="w-5 h-5 opacity-70" />
+                                                        <span className="text-[10px] font-bold uppercase">{c.label}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-3 md:col-span-2">
+                                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Categoría</label>
+                                        <div className="flex flex-wrap gap-3">
+                                            {CATEGORIES.map(cat => {
+                                                const Icon = Icons[cat.icon];
+                                                return (
+                                                    <button key={cat.value} type="button" onClick={() => setEditingSub({ ...editingSub, category: cat.value })} className={`flex items-center gap-3 px-5 py-4 rounded-2xl border transition-all ${editingSub.category === cat.value ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg' : 'bg-slate-950/20 border-slate-800 text-slate-400 hover:border-slate-700'}`}>
+                                                        <Icon className="w-5 h-5 opacity-70" />
+                                                        <span className="text-[10px] font-bold uppercase">{cat.label}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    <div className="md:col-span-2 pt-6">
+                                        <button type="submit" className="w-full bg-white text-slate-950 p-6 rounded-2xl font-black uppercase tracking-widest transition-all shadow-xl shadow-indigo-600/20 active:scale-[0.98] flex items-center justify-center gap-3">
+                                            <Icons.Save className="w-6 h-6 text-indigo-500" />
+                                            Confirmar Cambios
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const mount = () => {
+            try {
+                const root = ReactDOM.createRoot(document.getElementById('root'));
+                root.render(<App />);
+            } catch (e) { console.error("Mount Error", e); }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', mount);
+        } else {
+            mount();
+        }
+    </script>
+</body>
+
+</html>

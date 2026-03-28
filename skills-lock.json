@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "skills": {
+    "antigravity-design-expert": {
+      "source": "sickn33/antigravity-awesome-skills",
+      "sourceType": "github",
+      "computedHash": "4d38da9c8cecd42762c066637ddce028d1e39aa02fe8cec158e4f03c62ab4fe6"
+    }
+  }
+}
