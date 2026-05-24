@@ -6,7 +6,6 @@ import { useTheme } from './hooks/useTheme';
 import { firebaseService } from './services/firebase';
 import Dashboard from './components/Dashboard/Dashboard';
 import SubscriptionList from './components/Subscriptions/SubscriptionList';
-import Recommendations from './components/AI/Recommendations';
 import AuthScreen from './components/Auth/AuthScreen';
 import Settings from './components/Settings/Settings';
 import Button from './components/UI/Button';
@@ -24,6 +23,7 @@ const App = () => {
     loading: subsLoading,
     metrics,
     byCategory,
+    byCategoryYearly,
     addSubscription,
     updateSubscription,
     deleteSubscription,
@@ -40,7 +40,11 @@ const App = () => {
   }, []);
 
   const handleLogout = async () => {
-    await firebaseService.auth.signOut();
+    if (user?.uid === 'demo-user') {
+      setUser(null);
+    } else {
+      await firebaseService.auth.signOut();
+    }
   };
 
   const handleDeleteAll = async () => {
@@ -109,7 +113,7 @@ const App = () => {
             ← Volver
           </button>
         </div>
-        <AuthScreen />
+        <AuthScreen onDemo={() => setUser({ uid: 'demo-user', email: 'guest@demo.local' })} />
       </div>
     );
   }
@@ -194,9 +198,9 @@ const App = () => {
               subscriptions={subscriptions}
               metrics={{ ...metrics, upcoming: metrics.upcoming }}
               byCategory={byCategory}
+              byCategoryYearly={byCategoryYearly}
             />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-              <Recommendations subscriptions={subscriptions} />
+            <div className="grid grid-cols-1 md:grid-cols-1 gap-4 sm:gap-6">
               <div className="card">
                 <h3 className={`font-bold ${isDark ? 'text-white' : 'text-gray-800'} mb-3`}>Información</h3>
                 <p className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-500'} mb-2`}>

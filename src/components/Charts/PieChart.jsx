@@ -55,16 +55,16 @@ const PieChartComponent = ({ data }) => {
   }
 
   return (
-    <ResponsiveContainer width="100%" height={280}>
+    <ResponsiveContainer width="100%" height={320}>
       <PieChart>
         <Pie
           data={chartData}
-          cx="50%"
+          cx="35%"
           cy="50%"
           labelLine={false}
           label={renderCustomizedLabel}
-          outerRadius={90}
-          innerRadius={40}
+          outerRadius={100}
+          innerRadius={35}
           fill="#8884d8"
           dataKey="value"
           stroke="none"
@@ -75,9 +75,10 @@ const PieChartComponent = ({ data }) => {
         </Pie>
         <Tooltip content={<CustomTooltip />} />
         <Legend 
-          verticalAlign="bottom" 
-          height={36}
-          formatter={(value) => <span className="text-gray-600 text-sm">{value}</span>}
+          verticalAlign="middle" 
+          align="right"
+          layout="vertical"
+          formatter={(value) => <span className="text-gray-600 dark:text-gray-300 text-sm">{value}</span>}
         />
       </PieChart>
     </ResponsiveContainer>

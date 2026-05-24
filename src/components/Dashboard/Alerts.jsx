@@ -37,7 +37,10 @@ const AlertCard = ({ subscription }) => {
   );
 };
 
-const Alerts = ({ upcoming }) => {
+const Alerts = ({ upcoming, subscriptions }) => {
+  const weeklyTotal = upcoming?.reduce((sum, sub) => sum + (sub.amount || 0), 0) || 0;
+  const upcomingTotal = weeklyTotal;
+
   if (!upcoming || upcoming.length === 0) {
     return (
       <div className="card">

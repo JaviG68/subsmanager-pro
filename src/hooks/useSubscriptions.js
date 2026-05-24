@@ -9,7 +9,7 @@ export const useSubscriptions = (user) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const isFirebaseConnected = user && firebaseService.isConfigured;
+  const isFirebaseConnected = user && firebaseService.isConfigured && user.uid !== 'demo-user';
 
   useEffect(() => {
     if (isFirebaseConnected) {
@@ -69,11 +69,12 @@ export const useSubscriptions = (user) => {
   }, [user, isFirebaseConnected]);
 
   const updateSubscription = useCallback(async (id, data) => {
+    const updatedData = { ...data, updatedAt: new Date().toISOString() };
     if (isFirebaseConnected) {
-      await firebaseService.firestore.updateSubscription(user.uid, id, data);
+      await firebaseService.firestore.updateSubscription(user.uid, id, updatedData);
     } else {
       setSubscriptions(prev => prev.map(sub => 
-        sub.id === id ? { ...sub, ...data } : sub
+        sub.id === id ? { ...sub, ...updatedData } : sub
       ));
     }
   }, [user, isFirebaseConnected]);
@@ -117,7 +118,9 @@ export const useSubscriptions = (user) => {
     const monthly = subscriptions.reduce((acc, s) => acc + getMonthlyAmount(s), 0);
     const yearly = monthly * 12;
     
-    const upcoming = subscriptions.filter(s => isUpcoming(s, 7));
+    const upcoming = subscriptions
+      .filter(s => isUpcoming(s, 7))
+      .sort((a, b) => new Date(a.nextDate) - new Date(b.nextDate));
     
     return {
       monthly: Math.round(monthly * 100) / 100,
@@ -136,12 +139,21 @@ export const useSubscriptions = (user) => {
     }, {});
   }, [subscriptions]);
 
+  const byCategoryYearly = useMemo(() => {
+    return subscriptions.reduce((acc, s) => {
+      const monthly = getMonthlyAmount(s);
+      acc[s.category] = (acc[s.category] || 0) + (monthly * 12);
+      return acc;
+    }, {});
+  }, [subscriptions]);
+
   return {
     subscriptions,
     loading,
     error,
     metrics,
     byCategory,
+    byCategoryYearly,
     addSubscription,
     updateSubscription,
     deleteSubscription,

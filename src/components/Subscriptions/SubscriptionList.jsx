@@ -1,10 +1,18 @@
 import { useState, useMemo } from 'react';
-import { Search, Filter, Plus, Download, Upload } from 'lucide-react';
+import { Search, Filter, Plus, Download, Upload, ArrowUpDown } from 'lucide-react';
 import SubscriptionCard from './SubscriptionCard';
 import SubscriptionForm from './SubscriptionForm';
 import Modal from '../UI/Modal';
 import Button from '../UI/Button';
 import { CATEGORIES, BILLING_CYCLES } from '../../models/subscription';
+
+const SORT_OPTIONS = [
+  { value: 'category', label: 'Categoría' },
+  { value: 'date', label: 'Fecha de pago' },
+  { value: 'name', label: 'Alfabético' },
+  { value: 'updated', label: 'Actualizado' },
+  { value: 'amount', label: 'Importe' },
+];
 
 const SubscriptionList = ({
   subscriptions,
@@ -18,6 +26,7 @@ const SubscriptionList = ({
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
   const [filterCycle, setFilterCycle] = useState('');
+  const [sortBy, setSortBy] = useState('category');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingSub, setEditingSub] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
@@ -25,13 +34,34 @@ const SubscriptionList = ({
   const [loading, setLoading] = useState(false);
 
   const filtered = useMemo(() => {
-    return subscriptions.filter(sub => {
+    let result = subscriptions.filter(sub => {
       const matchSearch = sub.name.toLowerCase().includes(search.toLowerCase());
       const matchCategory = !filterCategory || sub.category === filterCategory;
       const matchCycle = !filterCycle || sub.cycle === filterCycle;
       return matchSearch && matchCategory && matchCycle;
     });
-  }, [subscriptions, search, filterCategory, filterCycle]);
+
+    result = [...result].sort((a, b) => {
+      switch (sortBy) {
+        case 'category':
+          const catA = CATEGORIES.find(c => c.value === a.category)?.label || '';
+          const catB = CATEGORIES.find(c => c.value === b.category)?.label || '';
+          return catA.localeCompare(catB);
+        case 'date':
+          return new Date(a.nextDate) - new Date(b.nextDate);
+        case 'name':
+          return a.name.localeCompare(b.name);
+        case 'updated':
+          return new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt);
+        case 'amount':
+          return b.amount - a.amount;
+        default:
+          return 0;
+      }
+    });
+
+    return result;
+  }, [subscriptions, search, filterCategory, filterCycle, sortBy]);
 
   const handleAdd = async (data) => {
     setLoading(true);
@@ -94,6 +124,16 @@ const SubscriptionList = ({
         </div>
 
         <div className="flex gap-1.5 sm:gap-2 flex-wrap">
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="h-9 px-3 text-xs sm:text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 cursor-pointer"
+          >
+            {SORT_OPTIONS.map(opt => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+
           <Button
             variant="secondary"
             size="sm"
